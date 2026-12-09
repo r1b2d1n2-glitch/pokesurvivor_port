@@ -74,6 +74,7 @@ G.Touch = (() => {
   function down(e) {
     const touchy = e.pointerType !== 'mouse';
     if (touchy && !active) { active = true; document.body.classList.add('touch'); }
+    if (G.Coop?.controlsActive) return;
     const b = hit(e.clientX, e.clientY);
     if (b) { e.preventDefault(); press(b); return; }
     if (!touchy || stick || !G.Game || G.Game.state !== 'playing') return;

@@ -86,7 +86,7 @@ G.Weather = (() => {
     return 'rain';
   }
 
-  function update(dt, time, pl) {
+  function update(dt, time, players) {
     if (cur) {
       cur.t += dt;
       if (cur.t >= cur.dur) cur = null;
@@ -104,7 +104,8 @@ G.Weather = (() => {
     chipT -= dt;
     if (chipT <= 0) {
       chipT = 2;
-      if (pl && !pl.dead && hurts(pl.mon.types) && level() > 0.5) {
+      for (const pl of Array.isArray(players) ? players : [players]) {
+        if (!pl || pl.dead || !hurts(pl.mon.types) || level() <= 0.5) continue;
         const d = Math.max(1, pl.maxHp * 0.012);
         if (pl.hp > d + 1) {
           pl.hp -= d;

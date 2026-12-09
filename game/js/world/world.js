@@ -35,6 +35,7 @@ G.World = (() => {
   const KIND = ['floor', 'wall', 'liquid'];
 
   let seed = 1, biome = 0;
+  let coliseum = false;
   let arena = null;                        // { tx, ty, r } en tiles
   const data = new Map();                  // "cx,cy" -> datos del chunk
   let images = new Map();                  // "cx,cy" -> canvas horneado
@@ -72,6 +73,7 @@ G.World = (() => {
   }
 
   function terrainRaw(tx, ty) {
+    if (coliseum) return G.Coliseum.outside((tx + 0.5) * TS, (ty + 0.5) * TS) ? WALL : FLOOR;
     const ad = arenaDist(tx, ty);
     if (ad < arena_outer()) {
       if (ad >= arena.r) return WALL;
@@ -120,6 +122,7 @@ G.World = (() => {
   const arena_outer = () => (arena ? arena.r + 7 : 0);
 
   function placeProps(c) {
+    if (coliseum) return;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       if (c.terr[j * N + i] !== FLOOR) continue;
       const tx = c.cx * N + i, ty = c.cy * N + j;
@@ -289,6 +292,7 @@ G.World = (() => {
    * Devuelve true si ha chocado con algo.
    */
   function collide(e) {
+    if (coliseum) return G.Coliseum.collide(e);
     const r = e.r;
     let hit = false;
     for (let pass = 0; pass < 2; pass++) {
@@ -330,6 +334,7 @@ G.World = (() => {
 
   /** ¿Choca un proyectil aquí? Devuelve 'wall', el prop sólido, o null. */
   function projectileBlock(x, y, r) {
+    if (coliseum) return G.Coliseum.outside(x, y) ? 'wall' : null;
     const tx = tileOf(x), ty = tileOf(y);
     if (terrainAt(tx, ty) === WALL) return 'wall';
     for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
@@ -550,7 +555,8 @@ G.World = (() => {
 
   // ---------------- control ----------------
 
-  function reset(s) {
+  function reset(s, inColiseum = false) {
+    coliseum = inColiseum;
     seed = (s | 0) || 1;
     data.clear(); images.clear(); broken.clear();
     fade = null; arena = null;
@@ -601,7 +607,7 @@ G.World = (() => {
         if (Math.abs(cx * N + N / 2 - a.tx) < R + N && Math.abs(cy * N + N / 2 - a.ty) < R + N) { data.delete(k); images.delete(k); }
       }
     },
-    get arena() { return arena; }, drawGround, drawLiquid, visibleProps, drawProp, drawVignette,
+    get coliseum() { return coliseum; }, get arena() { return arena; }, drawGround, drawLiquid, visibleProps, drawProp, drawVignette,
     get biome() { return biome; }
   };
 })();

@@ -9,7 +9,7 @@ G.UI = (() => {
   const $ = id => document.getElementById(id);
   const SCREENS = ['scr-test', 'scr-result', 'scr-starters', 'scr-menu',
                    'scr-dex', 'scr-upgrades', 'scr-gacha', 'scr-levelup', 'scr-pause', 'scr-over',
-                   'scr-item', 'scr-goals', 'scr-bond'];
+                   'scr-item', 'scr-goals', 'scr-bond', 'scr-arena', 'scr-arena-over', 'scr-shop', 'scr-coop', 'scr-coop-choice', 'scr-coop-over'];
 
   function show(id, keepMenu = false) {
     for (const s of SCREENS) if (s !== id && !(keepMenu && s === 'scr-menu')) $(s).classList.add('hidden');
@@ -153,6 +153,7 @@ G.UI = (() => {
     for (const s of live) if (s.cv === cv) live.delete(s);
     const a = new G.Sprites.Animator(dex, 1, !!opts.shiny);
     a.dir = opts.dir || 0;
+    a.skin = opts.skin;
     a.loop(opts.anim || 'Idle');
     const s = { cv, ctx: cv.getContext('2d'), a, dex, opts, t: Math.random() * 3, spinT: 0, sparkT: 0 };
     live.add(s);

@@ -28,6 +28,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
-            release/PokeSurvivor-Offline-Linux-x64.AppImage \
-            release/PokeSurvivor-Offline-Windows-x64.exe \
+            release/PokeSurvivor-Offline-*-Linux-x64.AppImage \
+            release/PokeSurvivor-Offline-*-Windows-x64.exe \
             --draft --verify-tag --title "PokéSurvivor Offline $GITHUB_REF_NAME"

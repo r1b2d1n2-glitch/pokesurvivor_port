@@ -544,11 +544,12 @@ G.Combat = (() => {
     return qx * qx + qy * qy;
   }
 
-  function resolve(dt, pl, now) {
+  function resolve(dt, players, now) {
     const projectiles = G.Projectiles.all();
 
     for (let i = projectiles.length - 1; i >= 0; i--) {
       const p = projectiles[i];
+      const pl = p.owner || players[0];
 
       // --- disparos enemigos: paredes y objetos sólidos dan cobertura ---
       if (!p.friendly) {
@@ -557,8 +558,9 @@ G.Combat = (() => {
           projectiles.splice(i, 1);
           continue;
         }
-        if (G.U.dist2(p.x, p.y, pl.x, pl.y) < (p.r + pl.r) * (p.r + pl.r)) {
-          pl.hurt(p.dmg, p.mtype);
+        const target = players.find(o => !o.dead && G.U.dist2(p.x, p.y, o.x, o.y) < (p.r + o.r) ** 2);
+        if (target) {
+          target.hurt(p.dmg, p.mtype);
           G.FX.burst(p.x, p.y - G.LIFT, p.color, 7, 110);
           projectiles.splice(i, 1);
         }
@@ -652,8 +654,11 @@ G.Combat = (() => {
       }
     }
 
+    for (const player of players) if (!player.dead) contact(player);
+  }
+
+  function contact(pl) {
     // --- contacto enemigo <-> jugador ---
-    if (pl.dead) return;
     for (const e of G.EnemyMgr.queryCircle(pl.x, pl.y, pl.r + 40)) {
       if (G.U.dist2(e.x, e.y, pl.x, pl.y) > (e.r + pl.r) * (e.r + pl.r)) continue;
       if (e.touchCd > 0 || e.behavior === 'thief') continue;

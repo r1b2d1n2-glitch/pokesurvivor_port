@@ -13,6 +13,7 @@ G.DB = (() => {
   const K_SAVE = 'ps.save';
   const VERSION = 3;
   const START_COINS = 20000;
+  const compareArena = (a, b) => b.defeated - a.defeated || a.ms - b.ms;
 
   let user = null;          // nombre visible
   let save = null;
@@ -62,6 +63,9 @@ G.DB = (() => {
       pity: {},               // generación del banner -> tiradas sin ★5
       legends: {},            // dex -> fecha: legendarios vencidos en grietas
       arenas: {},             // tipo -> fecha: arenas de grieta ganadas
+      arenaProgress: { scores: [], cups: {} },
+      skins: { owned: {}, equipped: {} },
+      coopReceipts: {},
       itemsFound: {},         // id -> fecha: objetos equipables encontrados
       evoMoves: {},           // id -> fecha: movimientos evolucionados alguna vez
       ach: {},                // id -> fecha: logros conseguidos
@@ -101,6 +105,30 @@ G.DB = (() => {
    */
   function sanitize(s) {
     const n = v => (Number.isFinite(+v) && +v > 0 ? Math.floor(+v) : 0);
+    const arena = s.arenaProgress;
+    const validTime = v => Number.isSafeInteger(v) && v >= 0;
+    const difficultyIds = Object.keys(G.Arena.difficulties);
+    const cupProgress = {};
+    for (const id of ['bronze', 'silver', 'gold']) {
+      const cup = arena.cups?.[id];
+      const times = Object.fromEntries(difficultyIds
+        .filter(key => validTime(cup?.times?.[key])).map(key => [key, cup.times[key]]));
+      if (validTime(cup?.ms) && times.easy === undefined) times.easy = cup.ms;
+      if (Object.keys(times).length) cupProgress[id] = { times };
+    }
+    s.arenaProgress = {
+      scores: (Array.isArray(arena.scores) ? arena.scores : [])
+        .filter(row => row && validTime(row.defeated) && validTime(row.ms))
+        .map(row => ({ defeated: row.defeated, ms: row.ms,
+          difficulty: difficultyIds.includes(row.difficulty) ? row.difficulty : 'easy' }))
+        .sort(compareArena),
+      cups: cupProgress
+    };
+    const ownedSkins = Object.fromEntries(Object.entries(s.skins.owned || {})
+      .filter(([id, value]) => value && G.Skins.byId[id]?.id === id));
+    s.skins = { owned: ownedSkins, equipped: Object.fromEntries(Object.entries(s.skins.equipped || {})
+      .filter(([dex, id]) => ownedSkins[id] && G.Skins.variant(Number(dex), id))) };
+    if (!isObj(s.coopReceipts)) s.coopReceipts = {};
     s.coins = n(s.coins);
     s.tickets.t1 = n(s.tickets.t1);
     s.tickets.t10 = n(s.tickets.t10);
@@ -187,6 +215,88 @@ G.DB = (() => {
     if (!save) return false;
     save.updated = Date.now();
     return write(K_SAVE, save);
+  }
+
+  function arenaScores(difficulty) {
+    return save.arenaProgress.scores.filter(row => row.difficulty === difficulty);
+  }
+
+  /** Registra el resultado y la recompensa en una única escritura local. */
+  function recordArenaResult(mode, defeated, ms, cup, difficulty = G.Arena.defaultDifficulty) {
+    const progress = save.arenaProgress;
+    let rank, first, best;
+    const next = { ...save, updated: Date.now(), arenaProgress: { ...progress } };
+    if (mode === 'survival') {
+      const row = { defeated, ms, difficulty };
+      const scores = [...progress.scores, row].sort(compareArena);
+      next.arenaProgress.scores = scores;
+      rank = scores.filter(score => score.difficulty === difficulty).indexOf(row) + 1;
+      best = rank === 1;
+    } else {
+      const previous = progress.cups[mode];
+      first = !previous;
+      const bestTime = previous?.times[difficulty];
+      best = bestTime === undefined || ms < bestTime;
+      if (!best) return { saved: true, first, best };
+      next.arenaProgress.cups = { ...progress.cups, [mode]: { times: { ...previous?.times, [difficulty]: ms } } };
+      if (first) {
+        next.coins += cup.coins;
+        next.tickets = { ...save.tickets, t1: save.tickets.t1 + cup.tickets };
+        next.stats = { ...save.stats, coinsEarned: save.stats.coinsEarned + cup.coins };
+      }
+    }
+    if (!write(K_SAVE, next)) return { saved: false };
+    save = next;
+    return { saved: true, rank, first, best };
+  }
+
+  function coopReward(id, reward, seconds) {
+    if (!save || !/^[a-f0-9-]{32,36}$/.test(id) ||
+        ![reward.coins, reward.t1, reward.t10, seconds].every(n => Number.isSafeInteger(n) && n >= 0)) return false;
+    const disk = read(K_SAVE);
+    if (save.coopReceipts[id] || disk?.coopReceipts?.[id]) return true;
+    const current = disk && disk.updated >= save.updated ? migrate(disk) : save;
+    const next = {
+      ...current, updated: Date.now(), coins: current.coins + reward.coins,
+      coopReceipts: { ...current.coopReceipts, [id]: true },
+      tickets: { t1: current.tickets.t1 + reward.t1, t10: current.tickets.t10 + reward.t10 },
+      stats: { ...current.stats, groupRuns: current.stats.groupRuns + 1,
+        bestGroupTime: Math.max(current.stats.bestGroupTime, seconds),
+        coinsEarned: current.stats.coinsEarned + reward.coins }
+    };
+    if (!write(K_SAVE, next)) return false;
+    applyInPlace(next);
+    return true;
+  }
+
+  /** El color y el cargo se guardan en la misma escritura. */
+  function buySkin(id) {
+    if (!save) return 'storage';
+    // El disco puede tener una compra más reciente hecha desde otra pestaña.
+    const stored = read(K_SAVE);
+    const skin = G.Skins.rotation().offers.find(offer => offer.id === id);
+    if (save.skins.owned[id] || stored?.skins?.owned?.[id]) return 'owned';
+    if (!skin) return 'expired';
+    const current = stored && stored.updated >= save.updated ? migrate(stored) : save;
+    if (current.coins < skin.price) return 'balance';
+    const next = {
+      ...current, updated: Date.now(), coins: current.coins - skin.price,
+      skins: { ...current.skins, owned: { ...current.skins.owned, [id]: true } }
+    };
+    if (!write(K_SAVE, next)) return 'storage';
+    applyInPlace(next);
+    return 'ok';
+  }
+
+  function equipSkin(dex, id) {
+    if (!owns(dex) || (id && (!save.skins.owned[id] || !G.Skins.variant(dex, id)))) return false;
+    const equipped = { ...save.skins.equipped };
+    if (id) equipped[dex] = id;
+    else delete equipped[dex];
+    const next = { ...save, updated: Date.now(), partnerShiny: dex === save.partner ? false : save.partnerShiny, skins: { ...save.skins, equipped } };
+    if (!write(K_SAVE, next)) return false;
+    applyInPlace(next);
+    return true;
   }
 
   /** Añade saldo local y actualiza la partida sólo después de guardarlo. */
@@ -305,7 +415,7 @@ G.DB = (() => {
   }
 
   return {
-    ready, commit, addBalances, redeemCode, owns, grant, ownsShiny, grantShiny, upgradesOf, setName, exportData, importData, reset,
+    ready, commit, buySkin, equipSkin, coopReward, addBalances, redeemCode, arenaScores, recordArenaResult, owns, grant, ownsShiny, grantShiny, upgradesOf, setName, exportData, importData, reset,
     /** Sin nube: nunca hay sincronización (compatibilidad con la interfaz). */
     onSync() { return () => { }; },
     get save() { return save; },

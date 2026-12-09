@@ -28,7 +28,7 @@ G.LevelUp = (() => {
   ];
 
   /** Construye el conjunto de cartas candidatas, con pesos. */
-  function candidates(pl) {
+  function candidates(pl, arena) {
     const out = [];
 
     // --- movimientos nuevos ---
@@ -89,7 +89,9 @@ G.LevelUp = (() => {
     // acumulaban sin fin (velocidad, recarga y experiencia por las nubes) y el
     // juego acababa colgándose. Las que piden una evolución salen siempre.
     const room = s => !s.max || (pl.statsTaken[s.id] || 0) < s.max;
-    const pickStats = G.U.pickN(STATS.filter(s => !waiting[s.id] && room(s)), 5).concat(STATS.filter(s => waiting[s.id]));
+    // La Arena sube de nivel entre rondas, sin experiencia ni objetos en el suelo.
+    const stats = arena ? STATS.filter(s => !['mag', 'xp'].includes(s.id) || waiting[s.id]) : STATS;
+    const pickStats = G.U.pickN(stats.filter(s => !waiting[s.id] && room(s)), 5).concat(stats.filter(s => waiting[s.id]));
     for (const s of pickStats) {
       const evoFor = waiting[s.id];
       out.push({
@@ -105,8 +107,8 @@ G.LevelUp = (() => {
   }
 
   /** Devuelve 3 cartas distintas, elegidas por peso. */
-  function offer(pl, n = 3) {
-    const pool = candidates(pl);
+  function offer(pl, n = 3, arena = false) {
+    const pool = candidates(pl, arena);
     const picked = [];
     const used = new Set();
     // Si hay una evolución lista, su carta dorada sale siempre.

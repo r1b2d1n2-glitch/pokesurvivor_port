@@ -5,13 +5,16 @@ G.MenuUI = (() => {
   let dexFilter = 'all', dexGen = 1, dexSel = null;
 
   function init() {
-    const ICON = { play: 'ball', dex: 'book', upgrades: 'up', gacha: 'ball4', goals: 'medal3', settings: 'gear' };
+    const ICON = { play: 'ball', arena: 'medal3', shop: 'coin', coop: 'user', dex: 'book', upgrades: 'up', gacha: 'ball4', goals: 'medal3', settings: 'gear' };
     document.querySelectorAll('#scr-menu [data-go]').forEach(b => {
       b.insertAdjacentHTML('afterbegin', `<span class="mi-ico">${G.Icons.html(ICON[b.dataset.go], 26)}</span>`);
       b.dataset.sfx = b.dataset.go === 'play' ? 'confirm' : 'click';
       b.onclick = () => {
         const go = b.dataset.go;
         if (go === 'play') G.Flow.play();
+        else if (go === 'arena') G.ArenaUI.open();
+        else if (go === 'shop') G.ShopUI.open();
+        else if (go === 'coop') G.Coop.open();
         else if (go === 'dex') openDex();
         else if (go === 'upgrades') openUpgrades();
         else if (go === 'gacha') G.GachaUI.open();
@@ -30,7 +33,7 @@ G.MenuUI = (() => {
     const shiny = !!s.partnerShiny && G.DB.ownsShiny(mon.dex);
     G.UI.chrome(true);
     G.UI.show('scr-menu');
-    G.UI.sprite($('menu-partner'), mon.dex, { lively: true, scale: 4, hero: true, shiny });
+    G.UI.sprite($('menu-partner'), mon.dex, { lively: true, scale: 4, hero: true, shiny, skin: !shiny && s.skins.equipped[mon.dex] });
     $('menu-partner').style.setProperty('--stage-c', shiny ? '#9ae6ff' : G.U.TYPE_COLOR[mon.types[0]]);
     $('menu-partner').classList.toggle('shiny', shiny);
     $('menu-partner-name').innerHTML = mon.name + (shiny ? ' ' + G.Icons.html('shiny', 24) : '');
@@ -50,6 +53,10 @@ G.MenuUI = (() => {
       };
     });
 
+    const wardrobe = $('menu-skin');
+    wardrobe.parentElement.classList.toggle('hidden', G.Skins.options(mon.dex).length <= 1);
+    G.ShopUI.picker(wardrobe, mon.dex, !shiny && s.skins.equipped[mon.dex]);
+    wardrobe.onchange = () => { if (G.DB.equipSkin(mon.dex, wardrobe.value)) open(); };
     const owned = Object.keys(s.owned).filter(d => G.DEX_BY[d]).length;
     const shinies = Object.keys(s.shiny || {}).length;
     $('menu-dex-count').textContent = `${owned} / ${G.DEX.length}` + (shinies ? ` · ${shinies} shiny` : '');
@@ -167,6 +174,7 @@ G.MenuUI = (() => {
         <div style="margin:6px 0">${own ? G.UI.typeChips(p.types) : ''}</div>
       </div>
       ${own ? `
+        <label class="wardrobe">Skin <select id="dex-skin" class="field"></select></label>
         ${bar('Vida', p.hp, max.hp, p.hp)}
         ${bar('Ataque', p.atk, max.atk, '×' + p.atk.toFixed(2))}
         ${bar('Velocidad', p.spd, max.spd, p.spd)}
@@ -181,7 +189,14 @@ G.MenuUI = (() => {
     `;
     $('dex-big').style.setProperty('--stage-c', !own ? '#5b83d6' : viewShiny ? '#9ae6ff' : G.U.TYPE_COLOR[p.types[0]]);
     $('dex-big').classList.toggle('shiny', own && viewShiny);
-    G.UI.sprite($('dex-big'), dex, { lively: own, spin: own, silhouette: !own, scale: 3, hero: true, shiny: own && viewShiny });
+    G.UI.sprite($('dex-big'), dex, { lively: own, spin: own, silhouette: !own, scale: 3, hero: true, shiny: own && viewShiny, skin: !viewShiny && s.skins.equipped[dex] });
+    if (own) {
+      const wardrobe = $('dex-skin');
+      G.ShopUI.picker(wardrobe, dex, !viewShiny && s.skins.equipped[dex]);
+      wardrobe.onchange = () => {
+        if (G.DB.equipSkin(dex, wardrobe.value)) { viewShiny = false; showDetail(dex); }
+      };
+    }
     box.querySelectorAll('.seg button').forEach(b => {
       b.onclick = () => { viewShiny = b.dataset.v === '1'; showDetail(dex); };
     });

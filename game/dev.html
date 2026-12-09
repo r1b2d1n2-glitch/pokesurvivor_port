@@ -82,6 +82,27 @@
 <body>
 
 <canvas id="game"></canvas>
+<div id="coop-controls" class="hidden" aria-label="Controles cooperativos">
+  <div class="coop-control coop-control-p1">
+    <div id="coop-stick-0" class="coop-stick" role="img" aria-label="Joystick P1"><i></i></div>
+  </div>
+  <div class="coop-control coop-control-p2">
+    <div id="coop-stick-1" class="coop-stick" role="img" aria-label="Joystick P2"><i></i></div>
+  </div>
+  <div id="coop-powers" class="coop-powers">
+    <strong id="coop-power-title"></strong>
+    <div id="coop-power-slots" class="coop-power-slots" role="group" aria-labelledby="coop-power-title"></div>
+    <small class="kbd-hint">1–4 · Q/E · LB/RB</small>
+  </div>
+  <div id="coop-powers-p2" class="coop-powers hidden">
+    <strong id="coop-power-title-p2">P2 · Poderes</strong>
+    <div id="coop-power-slots-p2" class="coop-power-slots" role="group" aria-labelledby="coop-power-title-p2"></div>
+    <small class="kbd-hint">Num 1–4 · , / . · LB/RB</small>
+  </div>
+  <button id="coop-control-pause" class="btn small">Pausa</button>
+</div>
+<div id="coop-guest-exit" class="hidden"><button id="coop-guest-leave" class="btn small">Salir de la sala</button></div>
+<p id="coop-notice" class="hidden" role="status"></p>
 <!-- En móvil se juega en horizontal -->
 <div id="rotate" class="hidden"><div class="box center"><div id="rotate-ico"></div><h2>Gira el móvil</h2><p class="sub">PokéSurvivor se juega en horizontal.</p></div></div>
 
@@ -135,6 +156,7 @@
       <canvas id="menu-partner" class="stage" width="260" height="200"></canvas>
       <div class="nm" id="menu-partner-name"></div>
       <div class="lv" id="menu-partner-info"></div>
+      <label class="wardrobe hidden">Skin <select id="menu-skin" class="field"></select></label>
       <div class="seg hidden" id="menu-shiny"><button data-v="0">Normal</button><button data-v="1"></button></div>
     </div>
   </div>
@@ -142,6 +164,9 @@
     <div class="box">
       <div class="menu-list">
         <button class="menu-item play" data-go="play">Jugar<small>Entra en la mazmorra</small></button>
+        <button class="menu-item" data-go="arena">Modo Arena<small>Coliseo, jefes y copas</small></button>
+        <button class="menu-item" data-go="coop">Multijugador local<small>Mismo dispositivo o LAN</small></button>
+        <button class="menu-item" data-go="shop">Tienda<small>Colores para tus Pokémon</small></button>
         <button class="menu-item" data-go="dex">Pokémon<small id="menu-dex-count">Tu colección</small></button>
         <button class="menu-item" data-go="upgrades">Mejoras<small>Haz más fuerte cada run</small></button>
         <button class="menu-item" data-go="gacha">Gacha<small>9 regiones · Pokémon y shinies</small></button>
@@ -151,6 +176,142 @@
     </div>
     <div class="box" style="padding:14px 18px">
       <div id="menu-stats" style="font-size:14px;color:var(--muted)"></div>
+    </div>
+  </div>
+</section>
+
+<template id="coop-picker-template">
+  <h3></h3>
+  <canvas class="stage" width="160" height="90"></canvas>
+  <label>Pokémon <select class="field" data-pokemon></select></label>
+  <label>Skin <select class="field" data-skin></select></label>
+</template>
+
+<section id="scr-coop" class="scr dim hidden" aria-labelledby="coop-title">
+  <div class="box coop-box" id="coop-box">
+    <header class="row between"><h2 id="coop-title">Multijugador local</h2><button class="btn small ghost" id="coop-menu-back">Volver</button></header>
+    <p id="coop-status" role="status"></p>
+    <div id="coop-home" class="coop-home">
+      <article class="panel">
+        <h3>Mismo dispositivo</h3>
+        <p>Dos jugadores en una pantalla. Usa WASD y flechas, dos mandos o los dos joysticks táctiles.</p>
+        <button id="coop-local-button" class="btn gold">Mismo dispositivo</button>
+      </article>
+      <article class="panel">
+        <h3>Red local (LAN)</h3>
+        <p>Un dispositivo aloja la partida y el otro se une desde la misma red.</p>
+        <button id="coop-lan-button" class="btn">Red local (LAN)</button>
+      </article>
+    </div>
+    <div id="coop-local" class="hidden">
+      <div class="coop-pickers">
+        <article class="panel coop-picker" id="coop-local-p1"></article>
+        <article class="panel coop-picker" id="coop-local-p2"></article>
+      </div>
+      <div class="row coop-actions">
+        <label>Modo <select id="coop-local-mode" class="field"><option value="dungeon">Mazmorra</option><option value="arena">Arena · Supervivencia de jefes</option></select></label>
+        <button id="coop-local-start" class="btn gold">Empezar partida</button>
+      </div>
+      <p class="sub">Cambia de poder con 1–4 o Q/E para P1 y con 1–4 del teclado numérico o coma/punto para P2.</p>
+    </div>
+    <div id="coop-lan" class="hidden">
+      <p>Abre la dirección del anfitrión desde el otro dispositivo e introduce el código de sala.</p>
+      <p id="coop-server-help" class="sub hidden">Esta copia está abierta como archivo. Inicia el servidor LAN y abre <a href="http://localhost:8765/" target="_blank" rel="noopener">localhost:8765</a> en el navegador.</p>
+      <div class="coop-actions row">
+        <button id="coop-lan-create" class="btn gold">Crear sala</button>
+        <form class="row" id="coop-lan-join">
+          <label class="hidden" id="coop-room-address-label" for="coop-room-address">Enlace de sala</label>
+          <input type="url" class="field hidden" id="coop-room-address" placeholder="http://192.168.1.10:8765/?sala=ABC123" autocomplete="off">
+          <label for="coop-room-code">Código</label>
+          <input id="coop-room-code" class="field" type="text" maxlength="6" pattern="[0-9A-Fa-f]{6}" required autocomplete="off">
+          <button type="submit" class="btn">Unirse a sala</button>
+        </form>
+      </div>
+    </div>
+    <div id="coop-room" class="hidden">
+      <div class="row between"><h3>Sala <strong id="coop-room-id"></strong></h3><button class="btn small ghost" id="coop-room-leave">Salir de la sala</button></div>
+      <p><a id="coop-room-link" translate="no" target="_blank" rel="noopener"></a></p>
+      <div class="coop-pickers">
+        <article class="panel coop-picker" id="coop-room-picker"></article>
+        <article class="panel">
+          <h3>Compañero</h3>
+          <p id="coop-room-other"></p>
+          <p id="coop-room-mode-name"></p>
+          <label id="coop-room-mode-label">Modo <select id="coop-room-mode" class="field"><option value="dungeon">Mazmorra</option><option value="arena">Arena · Supervivencia de jefes</option></select></label>
+        </article>
+      </div>
+      <div class="row coop-actions">
+        <button id="coop-ready" class="btn" aria-pressed="false">Marcar como listo</button>
+        <button id="coop-room-start" class="btn gold" disabled>Empezar partida</button>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="scr-coop-choice" class="scr dim hidden" aria-labelledby="coop-choice-title">
+  <div class="box coop-choice-box">
+    <h2 id="coop-choice-title"></h2>
+    <div id="coop-choice-cards"></div>
+  </div>
+</section>
+<section id="scr-coop-over" class="scr dim hidden" aria-labelledby="coop-result-title">
+  <div class="box">
+    <h2 id="coop-result-title"></h2>
+    <p id="coop-result-stats"></p>
+    <ul id="coop-result-loot"></ul>
+    <p id="coop-reward-note" role="status"></p>
+    <button id="coop-result-back" class="btn gold">Volver al multijugador</button>
+  </div>
+</section>
+
+<section id="scr-shop" class="scr dim hidden" aria-labelledby="shop-title">
+  <div class="box shop-box">
+    <header class="row between"><h2 id="shop-title">Tienda de skins</h2><button class="btn small ghost" data-back>Volver</button></header>
+    <div class="row between shop-summary">
+      <b><span class="coin"></span> <span id="shop-balance"></span> monedas</b>
+      <span>Nuevas ofertas en <time id="shop-countdown"></time></span>
+    </div>
+    <p id="shop-message" role="status"></p>
+    <div id="shop-grid"></div>
+  </div>
+</section>
+<section id="scr-arena" class="scr dim hidden" aria-labelledby="arena-title">
+  <div class="box arena-box">
+    <header class="row between"><h2 id="arena-title">Modo Arena</h2><button class="btn small ghost" data-back>Volver</button></header>
+    <div class="arena-difficulty">
+      <div class="arena-difficulty-options" role="group" aria-labelledby="arena-difficulty-label">
+        <b id="arena-difficulty-label">Dificultad</b>
+        <button class="btn small" data-arena-difficulty="easy" aria-pressed="false">Fácil</button>
+        <button class="btn small gold" data-arena-difficulty="medium" aria-pressed="true">Medio</button>
+        <button class="btn small arena-extreme" data-arena-difficulty="extreme" aria-pressed="false"><span class="arena-devil" aria-hidden="true">😈</span> TRAKATRA BOYBERRY</button>
+      </div>
+      <p class="sub" id="arena-difficulty-description" aria-live="polite"></p>
+    </div>
+    <div class="arena-overview">
+      <article class="panel">
+        <h3>Supervivencia de jefes</h3>
+        <p>Enfréntate a un jefe por ronda hasta caer. Elige una mejora y recupera un 30 % de vida máx. entre combates.</p>
+        <button id="arena-survival" class="btn gold">Entrar al coliseo</button>
+      </article>
+      <article class="panel">
+        <h3>Clasificación local</h3>
+        <p class="sub">Más jefes derrotados. En empate, cuenta el menor tiempo de combate hasta el último jefe.</p>
+        <div id="arena-scores"></div>
+      </article>
+    </div>
+    <h3>Vitrina de copas</h3>
+    <p class="sub">Derrota a todos los jefes de la serie en una sola participación. Las pausas y las mejoras quedan fuera del cronómetro.</p>
+    <div id="arena-cups"></div>
+  </div>
+</section>
+<section id="scr-arena-over" class="scr dim hidden" aria-labelledby="arena-over-title">
+  <div class="box arena-result">
+    <h2 id="arena-over-title"></h2>
+    <p class="sub" id="arena-over-mode"></p>
+    <div class="arena-result-stats" id="arena-over-stats"></div>
+    <p id="arena-over-note"></p>
+    <div class="row">
+      <button id="arena-over-retry" class="btn gold">Reintentar</button>
+      <button id="arena-over-back" class="btn">Volver a la Arena</button>
     </div>
   </div>
 </section>
@@ -350,7 +511,7 @@
 <!-- ====== Durante la run ====== -->
 <section id="scr-levelup" class="scr dim hidden">
   <div class="box center">
-    <h2>¡Nivel <span id="lvl-num">2</span>!</h2>
+    <h2><span id="lvl-standard">¡Nivel <span id="lvl-num">2</span>!</span><span id="lvl-arena" class="hidden">Mejora entre rondas</span></h2>
     <p class="sub">Elige una recompensa · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></p>
     <div id="cards" class="cards"></div>
     <button id="lvl-reroll" class="btn small ghost hidden" data-sfx="none" style="margin-top:10px">Cambiar opciones (<span id="lvl-rr-n">1</span>) · <kbd>R</kbd></button>
@@ -398,10 +559,10 @@
   </div>
 </section>
 
-<script defer src="js/core/gamepad.js"></script>
 <!-- datos generados -->
 <!-- scripts:begin -->
 <script defer src="js/core/util.js"></script>
+<script defer src="js/core/gamepad.js"></script>
 <script defer src="js/core/i18n.js"></script>
 <script defer src="js/data/lang-en.js"></script>
 <script defer src="js/data/lang-vi.js"></script>
@@ -429,6 +590,7 @@
 <script defer src="js/data/changelog.js"></script>
 <!-- mundo -->
 <script defer src="js/world/tiles.js"></script>
+<script defer src="js/world/coliseum.js"></script>
 <script defer src="js/world/world.js"></script>
 <!-- entidades -->
 <script defer src="js/entities/vfx.js"></script>
@@ -438,6 +600,7 @@
 <script defer src="js/entities/pickup.js"></script>
 <script defer src="js/entities/player.js"></script>
 <!-- sistemas -->
+<script defer src="js/systems/skins.js"></script>
 <script defer src="js/systems/combat.js"></script>
 <script defer src="js/systems/spawner.js"></script>
 <script defer src="js/systems/levelup.js"></script>
@@ -455,16 +618,21 @@
 <script defer src="js/ui/ui.js"></script>
 <script defer src="js/ui/hud.js"></script>
 <script defer src="js/ui/test.js"></script>
+<script defer src="js/ui/shop.js"></script>
 <script defer src="js/ui/menu.js"></script>
 <script defer src="js/ui/slots.js"></script>
 <script defer src="js/ui/gacha-ui.js"></script>
 <script defer src="js/ui/run-ui.js"></script>
+<script defer src="js/ui/arena-ui.js"></script>
 <script defer src="js/ui/goals-ui.js"></script>
 <script defer src="js/ui/settings-ui.js"></script>
 <script defer src="js/ui/layout-ui.js"></script>
 <script defer src="js/ui/support-ui.js"></script>
 <script defer src="js/ui/news-ui.js"></script>
 <!-- juego -->
+<script defer src="js/systems/arena.js"></script>
+<script defer src="js/core/lan.js"></script>
+<script defer src="js/systems/coop.js"></script>
 <script defer src="js/game.js"></script>
 <script defer src="js/main.js"></script>
 <!-- scripts:end -->

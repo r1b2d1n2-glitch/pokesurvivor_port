@@ -133,6 +133,11 @@
       highlight(choices[next] ?? null);
       nextMenuRepeat = now + (direction === previousDirection ? 120 : 330);
     }
+    if (selected instanceof HTMLSelectElement && (justPressed(4) || justPressed(5))) {
+      const index = (selected.selectedIndex + (justPressed(4) ? -1 : 1) + selected.options.length) % selected.options.length;
+      selected.selectedIndex = index;
+      selected.dispatchEvent(new Event('change', { bubbles: true }));
+    }
     if (justPressed(0)) {
       if (menu.id === 'tap-start') menu.click();
       else (selected ?? choices[0])?.click();
@@ -161,12 +166,24 @@
   window.addEventListener('blur', () => { physicalKeys.clear(); nativeController = null; reset(); });
   window.addEventListener('pointerdown', () => highlight(null));
 
+  function connectedPads() {
+    try {
+      return Array.from(navigator.getGamepads?.() || [])
+        .filter(p => p?.connected && p.axes.length >= 2 && p.buttons.length > 0);
+    } catch { return []; }
+  }
+
+  G.Gamepads = {
+    players() {
+      const connected = connectedPads();
+      return connected.length || !nativeController ? connected : [nativeController];
+    }
+  };
+
   function poll(now) {
     requestAnimationFrame(poll);
     if (document.hidden || !document.hasFocus()) return;
-    let pads = [];
-    try { pads = Array.from(navigator.getGamepads?.() || []); } catch {}
-    const connected = pads.filter(p => p?.connected && p.axes.length >= 2 && p.buttons.length > 0);
+    const connected = connectedPads();
     const used = connected.find(p => p.buttons.some(b => b.pressed));
     const pad = nativeController || used || connected.find(p => p.index === controllerIndex)
       || connected.find(p => p.mapping === 'standard') || connected[0];
@@ -209,6 +226,13 @@
     const [x = 0, y = 0] = pad.axes;
     const move = [buttons[12] || y < -0.32, buttons[13] || y > 0.32, buttons[14] || x < -0.32, buttons[15] || x > 0.32];
     const menu = activeMenu();
+    if (G.Coop?.controlsActive && !menu) {
+      setMovement([]);
+      highlight(null);
+      if (justPressed(9) && !G.Coop.guest) G.Game.togglePause();
+      previousButtons = buttons;
+      return;
+    }
     setMovement(menu ? [] : move);
     if (menu) navigate(menu, move.indexOf(true), justPressed, now);
     else {

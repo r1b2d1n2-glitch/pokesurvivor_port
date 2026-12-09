@@ -30,9 +30,10 @@ G.HUD = (() => {
     ctx.textBaseline = 'alphabetic';
     G.Touch.clearButtons();
     const touch = G.Touch.active;
+    const arena = G.Arena.run;
 
     // ---------- barra de experiencia (borde superior) ----------
-    const xpF = pl.xp / pl.xpNext;
+    const xpF = arena ? 0 : pl.xp / pl.xpNext;
     ctx.fillStyle = 'rgba(0,0,0,.5)';
     ctx.fillRect(0, 0, w, 7);
     const g = ctx.createLinearGradient(0, 0, w, 0);
@@ -51,11 +52,12 @@ G.HUD = (() => {
     ctx.fillStyle = '#ffcb3d';
     ctx.fillText('Nv. ' + pl.level, px, py + 26);
 
-    bar(ctx, px + 48, py + 17, 168, 11, pl.hp / pl.maxHp, '#ff5f6d');
+    const lifeW = arena ? Math.min(168, Math.max(56, w * 0.25 - 48)) : 168;
+    bar(ctx, px + 48, py + 17, lifeW, 11, pl.hp / pl.maxHp, '#ff5f6d');
     ctx.font = F(700, 10);
     ctx.fillStyle = 'rgba(255,255,255,.95)';
     ctx.textAlign = 'center';
-    ctx.fillText(Math.ceil(pl.hp) + ' / ' + Math.round(pl.maxHp), px + 48 + 84, py + 26);
+    ctx.fillText(Math.ceil(pl.hp) + ' / ' + Math.round(pl.maxHp), px + 48 + lifeW / 2, py + 26);
 
     // buffs activos
     const COL = { atk: '#ff6b4d', spd: '#7fe0ff', def: '#b0b8c8', regen: '#5fe08a' };
@@ -75,14 +77,25 @@ G.HUD = (() => {
       bx += tw + 5;
     }
 
+    if (arena) {
+      const labelW = Math.min(290, w * 0.48);
+      roundRect(ctx, (w - labelW) / 2, 17, labelW, 49, 9);
+      ctx.fillStyle = 'rgba(32, 22, 32, .82)'; ctx.fill();
+    }
+
     // ---------- reloj / bioma / kills ----------
     ctx.textAlign = 'center';
     ctx.font = F(800, 26);
     ctx.fillStyle = 'rgba(255,255,255,.95)';
-    ctx.fillText(G.U.mmss(st.time), w / 2, 42);
+    ctx.fillText(arena ? 'Ronda ' + Math.min(arena.defeated + 1, arena.cup?.roster.length ?? Infinity) +
+      (arena.cup ? '/' + arena.cup.roster.length : '') : G.U.mmss(st.time), w / 2, 42);
     ctx.font = F(600, 10);
-    ctx.fillStyle = '#8fa3c4';
-    ctx.fillText(G.World.biomeName().toUpperCase() + '  ·  ' + pl.kills + ' DERROTADOS  ·  ' + pl.coins + ' MONEDAS', w / 2, 58);
+    ctx.fillStyle = arena ? '#ffddb0' : '#8fa3c4';
+    const record = arena?.record;
+    const score = record ? record.defeated + (w >= 650 ? ' (' + G.ArenaUI.time(record.ms) + ')' : '') : '—';
+    const arenaStats = arena && arena.defeated + ' JEFES · ' +
+      (arena.cup ? arena.cup.name.toUpperCase() : 'RÉCORD ' + score);
+    ctx.fillText(arena ? arenaStats : G.World.biomeName().toUpperCase() + '  ·  ' + pl.kills + ' DERROTADOS  ·  ' + pl.coins + ' MONEDAS', w / 2, 58);
 
     // ---------- clima (arriba a la derecha) ----------
     const wx = G.Weather.current;
@@ -105,8 +118,13 @@ G.HUD = (() => {
       const bw = Math.min(420, w - 80);
       bar(ctx, (w - bw) / 2, 70, bw, 12, boss.hp / boss.maxHp, '#ffcb3d');
       ctx.font = F(800, 10);
-      ctx.fillStyle = '#20160a';
-      ctx.fillText(boss.name.toUpperCase(), w / 2, 80);
+      const name = boss.name.toUpperCase() + (arena && boss.ai?.fury ? ' · FASE 2' : '');
+      if (arena) {
+        ctx.lineWidth = 3; ctx.strokeStyle = '#30202a';
+        ctx.strokeText(name, w / 2, 96);
+      }
+      ctx.fillStyle = arena ? '#fff1cb' : '#20160a';
+      ctx.fillText(name, w / 2, arena ? 96 : 80);
     }
 
     // ---------- aviso ----------
@@ -236,6 +254,11 @@ G.HUD = (() => {
       ctx.strokeText(ban.text, w / 2, h * 0.3);
       ctx.fillText(ban.text, w / 2, h * 0.3);
       ctx.restore();
+    }
+
+    if (arena) {
+      G.ArenaUI.drawMarker(ctx, w, h, arena.boss);
+      G.ArenaUI.drawBanner(ctx, w, h, arena);
     }
 
     // ---------- ranura de movimientos ----------

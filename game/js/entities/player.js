@@ -330,7 +330,8 @@ G.Player = class Player {
 
     // --- movimiento con colisiones ---
     // Congelado (aparición, animación): sólo te quedas quieto.
-    const [ax, ay] = this.frozen ? [0, 0] : G.Input.axis();
+    const [ax, ay] = this.frozen ? [0, 0] :
+      this.coopIndex === undefined ? G.Input.axis() : G.Coop.axis(this, this.coopIndex);
     this.walking = ax !== 0 || ay !== 0;
     const s = this.spd;
     // Hielo: resbalas (la velocidad cambia despacio).
@@ -418,6 +419,17 @@ G.Player = class Player {
 
     const alpha = this.invuln > 0 && !this.dead ? (Math.floor(this.invuln * 18) % 2 ? 0.45 : 1) : 1;
     this.anim.draw(ctx, this.x, this.y, { flash: this.flash > 0, softFlash: true, alpha, color: '#ffcb3d' });
+
+    if (this.coopIndex !== undefined) {
+      // Un pequeño desplazamiento permite leer P1 y P2 aun si los Pokémon se pisan.
+      const x = this.x + (this.coopIndex ? 11 : -11), y = this.y - this.bodyH - 12;
+      ctx.save();
+      ctx.font = '700 15px Pixelify, system-ui'; ctx.textAlign = 'center';
+      ctx.lineWidth = 3; ctx.strokeStyle = '#21192a'; ctx.fillStyle = G.Coop.colors[this.coopIndex];
+      const label = 'P' + (this.coopIndex + 1);
+      ctx.strokeText(label, x, y); ctx.fillText(label, x, y);
+      ctx.restore();
+    }
 
     // Arcos de buff alrededor de los pies.
     const COL = { atk: '#ff6b4d', spd: '#7fe0ff', def: '#b0b8c8', regen: '#5fe08a' };

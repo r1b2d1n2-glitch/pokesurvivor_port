@@ -98,7 +98,7 @@
 
     /** @param eff  'super' | 'weak' | null (tabla de tipos, sólo para enseñarlo) */
     hurt(amount, color = '#fff', dirX = 0, dirY = 0, knock = 0, eff = null) {
-      if (this.dead) return;
+      if (this.dead || this.arenaShift > 0) return;
       const d = Math.max(1, Math.round(amount));
       // Escudo: absorbe primero.
       if (this.shield > 0) {
@@ -114,6 +114,18 @@
         const [nx, ny] = G.U.norm(dirX, dirY);
         this.kx += nx * knock;
         this.ky += ny * knock;
+      }
+      if (this.arenaAI?.twoPhases && !this.ai?.fury && this.hp <= this.maxHp * 0.5) {
+        this.hp = Math.ceil(this.maxHp * 0.5);
+        if (!this.ai) this.bossInit();
+        this.ai.cast = null;
+        this.ai.step = 0;
+        this.ai.cd = 0.35;
+        this.jump = null;
+        this.jumpLift = 0;
+        this.arenaShift = 1.15;
+        this.enrage();
+        G.Hazards.clear();
       }
       if (this.hp <= 0) this.die();
     }
@@ -149,6 +161,10 @@
       const cy = this.y - this.bodyH * 0.5;
       G.FX.burst(this.x, cy, col, this.boss ? 34 : 9, this.boss ? 260 : 120);
       G.FX.ring(this.x, this.y, this.r, this.r * (this.boss ? 6 : 2.6), col, this.boss ? 0.6 : 0.3, this.boss ? 6 : 3);
+      if (this.arenaCombat) {
+        G.Audio.sfx(this.boss ? 'bossDown' : 'faint');
+        return;
+      }
       // (Los legendarios de la Sentencia de Arceus sólo dan experiencia.)
       if (this.boss && !this.judge) {
         G.Camera.kick(0.9);
@@ -194,6 +210,12 @@
       }
       if (this.touchCd > 0) this.touchCd -= dt;
       this.bob += dt * 6;
+
+      if (this.arenaShift > 0) {
+        this.arenaShift = Math.max(0, this.arenaShift - dt);
+        this.anim.loop('Idle');
+        return;
+      }
 
       // --- estados ---
       if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) this.slow = 0; }
@@ -366,7 +388,11 @@
     }
 
     bossMove(dt, pl, dist, dx, dy, spd) {
-      if (!this.ai) this.bossInit();
+      if (!this.ai) {
+        this.bossInit();
+        if (this.arenaAI) this.ai.cd = Math.max(0.42, 0.95 - this.arenaAI.pressure * 0.13);
+      }
+      if (this.arenaAI) return this.arenaBossMove(dt, pl, dist, dx, dy, spd);
       const ai = this.ai;
       if (!ai.fury && this.hp < this.maxHp * 0.5) this.enrage();
       const k = ai.fury ? 1.25 : 1;
@@ -398,10 +424,31 @@
       return [vx, vy, 'Walk'];
     }
 
+    arenaBossMove(dt, pl, dist, dx, dy, spd) {
+      const ai = this.ai, profile = this.arenaAI;
+      if (ai.cast) return this.bossCast(dt, pl);
+      ai.cd -= dt;
+      const patterns = ai.fury ? ['beam', ...profile.hard, 'nova'] :
+        profile.pressure ? profile.hard : profile.attacks;
+      const attack = patterns[(ai.step || 0) % patterns.length];
+      // Acércate para los pisotones, incluso en los jefes que prefieren disparar.
+      const range = attack === 'slam' ? 100 : attack === 'leap' ? 235 : profile.range;
+      if (ai.cd <= 0 && dist <= range) {
+        ai.step = (ai.step || 0) + 1;
+        this.bossStart(attack, pl);
+        return [0, 0, 'Idle'];
+      }
+      if (profile.kite && attack !== 'slam' && dist < range) {
+        if (dist < 115) return [-dx * spd * 0.8, -dy * spd * 0.8, 'Walk'];
+        return [-dy * spd * 0.5 * ai.side, dx * spd * 0.5 * ai.side, 'Walk'];
+      }
+      return [dx * spd, dy * spd, 'Walk'];
+    }
+
     enrage() {
       this.ai.fury = true;
       this.spd *= 1.15;
-      if (!this.judge) G.Spawner.say('¡' + this.name + ' se ha enfurecido!', 2.4);
+      if (!this.judge && !this.arenaCombat) G.Spawner.say('¡' + this.name + ' se ha enfurecido!', 2.4);
       G.FX.ring(this.x, this.y, this.r, this.r * 5, '#ff4a4a', 0.6, 5);
       G.Camera.kick(0.5);
       G.Audio.sfx('boss');
@@ -428,7 +475,7 @@
           this.jump = { sx: this.x, sy: this.y, tx: pl.x, ty: pl.y, t: -0.5 * f, dur: 0.65 };
           G.Hazards.add({ kind: 'zone', x: pl.x, y: pl.y, r: 82, delay: 0.5 * f + 0.65, dmg: this.dmg * 1.25, type, color: col });
           this.anim.play('Charge', { speed: 1.4 });
-          ai.cast = null; ai.cd = G.U.rand(1.4, 2) + 0.6;
+          ai.cast = null; ai.cd = this.arenaAI ? Math.max(0.72, 1.7 - this.arenaAI.pressure * 0.18) : G.U.rand(1.4, 2) + 0.6;
           break;
         case 'rain': {     // zonas que caen alrededor de ti
           const n = ai.fury ? 6 : 4;
@@ -449,6 +496,11 @@
           c.wind = 1.0; c.after = 0.25; this.anim.play('Charge', { speed: 1.1 });
           break;
         }
+        case 'summon':
+          c.wind = 1;
+          this.anim.play('Charge');
+          G.FX.ring(this.x, this.y, 10, 78, '#d08bff', c.wind, 4);
+          break;
         case 'volley':     // abanico de disparos
         case 'nova':       // anillo de disparos
           c.wind = (id === 'nova' ? 0.7 : 0.5) * f;
@@ -472,6 +524,7 @@
         const [ax, ay] = G.U.norm(pl.x - this.x, pl.y - this.y);
         if (c.id === 'volley') this.shoot(ax, ay, 1.1, ai.fury ? 9 : 7, 0.8);
         else if (c.id === 'nova') { const n = ai.fury ? 18 : 14; this.shoot(ax, ay, 6.2832 * (n - 1) / n, n, 0.7); }
+        else if (c.id === 'summon') this.summon();
         else if (c.id === 'slam') this.anim.play('Attack', { speed: 1.4 });
       }
       if (c.t >= c.wind + c.after) return this.bossEnd();
@@ -481,6 +534,12 @@
     bossEnd() {
       const ai = this.ai;
       ai.cast = null;
+      if (this.arenaAI) {
+        const pressure = this.arenaAI.pressure;
+        ai.cd = Math.max(0.40, 1.40 - pressure * 0.18 - (ai.fury ? 0.30 : 0));
+        if ((ai.fury || pressure >= 2) && ai.step % (pressure >= 4 ? 2 : 3) === 1) ai.cd = 0.22;
+        return [0, 0, 'Idle'];
+      }
       ai.cd = G.U.rand(1.3, 2.0);
       if (ai.fury && Math.random() < 0.35) ai.cd = 0.3;    // encadena otro
       return [0, 0, 'Idle'];
@@ -570,6 +629,7 @@
       for (let i = 0; i < 2; i++) {
         const a = Math.random() * 6.2832;
         const m = new Enemy(def, this.x + Math.cos(a) * 30, this.y + Math.sin(a) * 22, this.sc || { hp: 1, spd: 1, dmg: 1 });
+        m.arenaCombat = this.arenaCombat;
         G.EnemyMgr.add(m);
         this.minions.push(m);
         G.FX.burst(m.x, m.y - 8, '#c47bff', 8, 90);
@@ -685,7 +745,11 @@
     const grid = new Map();
 
     const byId = new Map();
-    function clear() { list = []; corpses = []; grid.clear(); byId.clear(); }
+    function clear(keepCorpses = false) {
+      list = [];
+      if (!keepCorpses) corpses = [];
+      grid.clear(); byId.clear();
+    }
     function all() { return list; }
     function add(e) {
       list.push(e);
@@ -807,12 +871,13 @@
       rebuildGrid();
       for (const e of list) e.update(dt, nearestPlayer(players, e.x, e.y) || pl);
       separate(dt);
+      if (G.World.coliseum) for (const e of list) G.World.collide(e);
       for (let i = list.length - 1; i >= 0; i--) {
         const e = list[i];
         if (e.dead) {
           pl.kills++;
           if (e.boss && !e.judge) pl.bosses++;
-          G.Progress.kill(e);
+          if (!e.arenaCombat) G.Progress.kill(e);
           corpses.push(e);
           list.splice(i, 1);
           byId.delete(e.id);
@@ -826,7 +891,7 @@
           list.splice(i, 1); byId.delete(e.id);
           continue;
         }
-        if (e.boss || e.shiny || G.Rift.inArena) continue;
+        if (e.boss || e.shiny || G.Rift.inArena || e.arenaCombat) continue;
         // Rezagados: los que se quedan atrás mientras corres y llevan un rato
         // FUERA DE LA VISTA vuelven a salir por delante de ti. Así no se puede
         // huir sin más, y nunca desaparece uno que estés viendo.

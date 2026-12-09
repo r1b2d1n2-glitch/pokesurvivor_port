@@ -15,10 +15,13 @@ G.Camera = {
   // En pantallas más anchas que 16:9 (móviles en horizontal) se asegura
   // también un alto mínimo de mundo, para no ver una franja estrecha.
   MIN_VIEW_H: 420,
+  coliseum: false,
 
   resize(cssW, cssH, dpr = 1) {
     this.dpr = dpr;
-    this.scale = Math.min(cssW / this.VIEW_W, cssH / this.MIN_VIEW_H);
+    const width = this.coliseum ? 1060 : this.VIEW_W;
+    const height = this.coliseum ? 670 : this.MIN_VIEW_H;
+    this.scale = Math.min(cssW / width, cssH / height);
     this.w = cssW / this.scale;
     this.h = cssH / this.scale;
   },

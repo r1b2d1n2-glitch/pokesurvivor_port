@@ -13,7 +13,8 @@ G.Game = (() => {
   let cv, ctx, dpr = 1, w = 0, h = 0;
   let state = 'ui';
   let time = 0, last = 0, pendingLevels = 0;
-  let pl = null;
+  let pl = null, players = [], coop = null;
+  const coopChoices = [];
   let caught = [];          // shinies conseguidos en esta run
   let biome = -1;
 
@@ -70,10 +71,14 @@ G.Game = (() => {
 
   // ---------------- run ----------------
 
-  function startRun() {
+  function startRun(arenaMode = null, arenaDifficulty, group = null) {
+    if (arenaMode && !G.Arena.start(arenaMode, arenaDifficulty, !!group)) return;
+    coop = group;
+    coopChoices.length = 0;
+    if (!arenaMode) G.Arena.reset();
+    G.Camera.coliseum = !!arenaMode;
+    G.Camera.resize(w, h, dpr);
     const save = G.DB.save;
-    const mon = G.DEX_BY[save.partner];
-    const perks = G.Upgrades.perks(G.DB.upgradesOf(mon.dex));
 
     G.UI.hideAll();
     G.UI.chrome(false);
@@ -89,42 +94,83 @@ G.Game = (() => {
     G.Weather.reset();
     G.Path.clear();
     G.Hazards.clear();
-    G.World.reset(Math.floor(Math.random() * 1e6));
+    G.World.reset(Math.floor(Math.random() * 1e6), !!arenaMode);
     G.World.setBiome(0, true);
     biome = 0;
     time = 0; pendingLevels = 0;
 
-    pl = new G.Player(mon, perks, !!save.partnerShiny && G.DB.ownsShiny(mon.dex));
+    const solo = { dex: save.partner, skin: save.partnerShiny && G.DB.ownsShiny(save.partner) ? 'shiny' :
+      save.skins.equipped[save.partner] };
+    players = (coop?.players || [solo]).map((selection, index) => {
+      const player = createPlayer(selection, index === 0 || coop?.transport === 'local');
+      if (coop) {
+        player.coopIndex = index;
+        player.x = index ? 40 : -40;
+      }
+      if (arenaMode) player.y = 95;
+      return player;
+    });
+    pl = players[0];
     banked = { t1: 0, t10: 0 };
     caught = [];
-    // Atajos: movimientos con hueco fijo (save.pbind[dex] = [id del 1, id del 2, ...]),
-    // antes de aprender nada: addMove ya los coloca.
-    (save.pbind && save.pbind[mon.dex] || []).forEach((id, i) => { if (id) pl.bind[id] = i; });
-    pl.addMove(G.startMoveOf(mon.dex));
-    // Mejora "Veto": movimientos que no quieres que te salgan.
-    pl.banned = new Set((save.pban && save.pban[mon.dex] || []).slice(0, perks.bans));
-    // Mejora "Repertorio": un segundo movimiento de ataque al azar.
-    if (perks.startMoves >= 2) {
-      const pool = G.Moves.poolFor(mon).filter(id => !pl.hasMove(id) && !pl.banned.has(id) && G.Moves.BY_ID[id].kind !== 'buff');
-      if (pool.length) pl.addMove(G.U.pick(pool));
-      pl.setActive(0);
-    }
-
-    G.Camera.x = pl.x; G.Camera.y = pl.y; G.Camera.shake = 0;
-    // Hojas de sprites locales: el compaĂ±ero y los primeros enemigos.
-    G.Sprites.preload([mon.dex], 8000, pl.shiny);
-    G.Audio.music(G.BIOME_MUSIC[0]);
+    G.Camera.x = coop ? 0 : pl.x; G.Camera.y = arenaMode ? 0 : pl.y; G.Camera.shake = 0;
+    for (const p of players) G.Sprites.preload([p.dex], 8000, p.shiny);
+    G.Audio.music(arenaMode ? 'boss' : G.BIOME_MUSIC[0]);
     deathT = 0;
-
     state = 'playing';
   }
 
+  function createPlayer(selection, useSave) {
+    const save = G.DB.save;
+    const mon = G.DEX_BY[selection.dex] || G.DEX_BY[save.partner];
+    const perks = G.Upgrades.perks(useSave ? G.DB.upgradesOf(mon.dex) : {});
+    const player = new G.Player(mon, perks, selection.skin === 'shiny');
+    player.anim.skin = G.Skins.variant(mon.dex, selection.skin)?.id;
+    // Atajos: movimientos con hueco fijo (save.pbind[dex] = [id del 1, id del 2, ...]),
+    // antes de aprender nada: addMove ya los coloca.
+    if (useSave) (save.pbind?.[mon.dex] || []).forEach((id, i) => { if (id) player.bind[id] = i; });
+    player.addMove(G.startMoveOf(mon.dex));
+    // Mejora "Veto": movimientos que no quieres que te salgan.
+    player.banned = new Set(useSave ? (save.pban?.[mon.dex] || []).slice(0, perks.bans) : []);
+    // Mejora "Repertorio": un segundo movimiento de ataque al azar.
+    if (perks.startMoves >= 2) {
+      const pool = G.Moves.poolFor(mon).filter(id => !player.hasMove(id) && !player.banned.has(id) && G.Moves.BY_ID[id].kind !== 'buff');
+      if (pool.length) player.addMove(G.U.pick(pool));
+      player.setActive(0);
+    }
+    return player;
+  }
+
   function quitRun() {
-    endRun(false);
+    if (coop) finishCoop();
+    else if (G.Arena.run) finishArena(pl.dead ? 'lost' : 'quit');
+    else endRun(false);
+  }
+
+  function finishArena(outcome) {
+    if (state === 'over') return;
+    state = 'over';
+    G.Audio.music(null);
+    G.Audio.sfx(outcome === 'won' ? 'legend' : outcome === 'lost' ? 'gameover' : 'back');
+    G.ArenaUI.results(G.Arena.finish(outcome), () => {
+      toUI();
+      G.Audio.music('village');
+      G.UI.chrome(true);
+      G.ArenaUI.open();
+    });
+  }
+
+  function toUI() {
+    state = 'ui';
+    pl = null; players = []; coop = null;
+    G.Arena.reset();
+    G.Camera.coliseum = false;
+    G.Camera.resize(w, h, dpr);
+    Backdrop.restore();
   }
 
   /** Todos los jugadores de la partida (tĂº). */
-  function everyone() { return [pl]; }
+  function everyone() { return players; }
 
   /** Experiencia que hace falta para el siguiente nivel (cofres con candado). */
   function levelXp() {
@@ -310,8 +356,8 @@ G.Game = (() => {
     G.RunUI.showItemChoice(pl.item, id, take);
   }
 
-  function onCollect(p) {
-    const who = pl;
+  function onCollect(p, who = pl) {
+    if (coop) { collectCoop(p, who); return; }
     G.Audio.sfx(PICK_SFX[p.kind]);
     if (p.kind === 'xp' || p.kind === 'xpBig') {
       pendingLevels += pl.gainXp(p.value);
@@ -363,6 +409,12 @@ G.Game = (() => {
       if (['space', 'enter', 'escape'].some(k => G.Input.tap(k))) G.Judgment.skip();
       return;
     }
+    if (state === 'coop-choice') {
+      for (let i = 0; i < 3; i++) if (G.Input.tap('digit' + (i + 1))) {
+        document.querySelectorAll('#coop-choice-cards button')[i]?.click();
+      }
+      return;
+    }
     if (state === 'levelup') {
       for (let i = 0; i < 3; i++) {
         if (G.Input.tap('digit' + (i + 1)) || G.Input.tap('numpad' + (i + 1))) G.RunUI.pick(i);
@@ -384,12 +436,16 @@ G.Game = (() => {
     }
     if (state === 'ui') {
       // Esc en una subpantalla del menĂº vuelve al menĂº.
-      if (G.Input.tap('escape') && ['scr-dex', 'scr-upgrades', 'scr-gacha', 'scr-goals'].some(G.UI.isOpen)
+      if (G.Input.tap('escape') && ['scr-dex', 'scr-upgrades', 'scr-gacha', 'scr-goals', 'scr-arena', 'scr-shop'].some(G.UI.isOpen)
           && document.getElementById('pull-fx').classList.contains('hidden')) G.MenuUI.open();
       return;
     }
+    if (state === 'over' && G.UI.isOpen('scr-arena-over') && G.Input.tap('escape')) {
+      document.getElementById('arena-over-back').click(); return;
+    }
     if (G.Input.tap('escape') || G.Input.tap('keyp')) { togglePause(); return; }
     if (state !== 'playing' || !pl) return;
+    if (coop) { G.Coop.keys(); return; }
     for (let i = 0; i < 4; i++) {
       if (G.Input.tap('digit' + (i + 1)) || G.Input.tap('numpad' + (i + 1))) pl.setActive(i);
     }
@@ -435,15 +491,61 @@ G.Game = (() => {
     if (fpsAcc >= 0.5) { fpsShown = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
     frameDt = state === 'playing' ? dt : 0;
 
+    if (G.Coop.guest) {
+      G.Coop.guestFrame(ctx, w, h, dpr, ts);
+      G.UI.tick(dt); G.Input.endFrame();
+      return;
+    }
+    const wasPlaying = state === 'playing';
     handleKeys();
 
-    if (state === 'playing') update(dt);
+    if (state === 'playing') {
+      if (coop) updateCoop(dt, wasPlaying ? Math.max(0, real) : 0);
+      else if (G.Arena.run) updateArena(dt, wasPlaying ? Math.max(0, real) : 0);
+      else update(dt);
+    }
     else if (pl && state !== 'ui') { G.FX.update(dt * 0.25); pl.anim.update(dt * 0.25); }
 
-    if (pl && state !== 'ui') render(); else Backdrop.render(ctx, w, h, dpr, dt);
+    if (pl && state !== 'ui') {
+      render();
+      if (coop && state !== 'over') G.Coop.hostFrame(cv, ts);
+    } else Backdrop.render(ctx, w, h, dpr, dt);
     G.UI.tick(dt);
 
     G.Input.endFrame();
+  }
+
+  function updateArena(dt, realDt) {
+    const run = G.Arena.run;
+    if (pl.dead) {
+      deathT += dt;
+      pl.update(dt);
+      G.FX.update(dt);
+      if (deathT > 1.15) finishArena('lost');
+      return;
+    }
+
+    pl.update(dt);
+    const gate = G.Coliseum.gates[run.gate];
+    const framing = run.phase === 'entry' ? 0.53 : 0;
+    G.Camera.follow(pl.x * (0.66 - framing * 0.28) + gate.x * framing,
+                    pl.y * (0.66 - framing * 0.28) + gate.y * framing, dt);
+    const result = G.Arena.update(dt, realDt, players, () => {
+      time += dt;
+      updateCombat(dt, everyone(), false);
+    }, resume => {
+      pl.level++;
+      state = 'levelup';
+      G.Audio.sfx('levelup');
+      G.RunUI.showLevelUp(pl.level, G.LevelUp.offer(pl, 3, true), card => {
+        G.Audio.sfx('confirm');
+        card.apply(pl);
+        resume();
+        state = 'playing';
+      }, true);
+    });
+    G.FX.update(dt);
+    if (result === 'won') finishArena(result);
   }
 
   function update(dt) {
@@ -485,14 +587,7 @@ G.Game = (() => {
 
     const all = everyone();
     G.Path.update(dt, all); G.Spawner.update(dt, all, time);
-    G.EnemyMgr.update(dt, all);
-    G.EnemyMgr.rebuildGrid();
-    G.Combat.tick(dt, pl, time);
-    G.Projectiles.update(dt, pl, G.EnemyMgr.all());
-    G.Combat.resolve(dt, pl, time);
-    G.Combat.updateFields(dt);
-    G.Pickups.update(dt, all, onCollect);
-    G.Hazards.update(dt);
+    updateCombat(dt, all, true);
     G.Interact.update(dt, pl);
     G.Rift.update(dt, pl, time);
     G.Judgment.update(dt, pl, time);
@@ -505,12 +600,117 @@ G.Game = (() => {
     if (pl.bonds > 0) offerBond(true);
   }
 
+  function collectCoop(p, who) {
+    G.Audio.sfx(PICK_SFX[p.kind]);
+    if (p.kind === 'xp' || p.kind === 'xpBig') {
+      const active = players.filter(o => !o.dead);
+      for (const o of active) {
+        const levels = o.gainXp(p.value * (active.length === 2 ? 0.68 : 1));
+        for (let i = 0; i < levels; i++) coopChoices.push({ player: o });
+      }
+    } else if (p.kind === 'item') {
+      const offer = G.Items.BY[p.value];
+      if (!offer || who.item === p.value) return;
+      if (!who.item) who.equip(p.value);
+      else coopChoices.push({ player: who, cards: [
+        { title: G.Items.BY[who.item].name, desc: 'Conservar el objeto equipado.', apply() {} },
+        { title: offer.name, desc: offer.desc || 'Equipar este objeto.', apply: p => p.equip(offer.id || p.value) }
+      ] });
+    } else if (p.kind === 'coin') {
+      who.coins += p.value;
+      G.FX.dmgText(who.x, who.y - who.bodyH - 6, '+' + p.value, '#ffd23f');
+    } else if (p.kind === 'ticket') who.t1++;
+    else if (p.kind === 'ticket10') who.t10++;
+    else if (p.kind === 'heal') who.heal(who.maxHp * 0.3);
+    else if (p.kind === 'magnet') G.Pickups.pullAll();
+    else if (p.kind === 'bomb') {
+      for (const e of G.EnemyMgr.all()) if (G.Camera.sees(e.x, e.y, 0)) e.hurt(60 + who.level * 14, '#ff7b3d');
+    }
+  }
+
+  function coopUpgrade(then) {
+    const next = coopChoices.shift();
+    if (!next) { then(); return; }
+    if (next.player.dead) { coopUpgrade(then); return; }
+    state = 'coop-choice';
+    const cards = next.cards || G.LevelUp.offer(next.player, 3, !!G.Arena.run);
+    G.Coop.ask(next.player, cards, card => {
+      card.apply(next.player);
+      coopUpgrade(then);
+    });
+  }
+
+  function updateCoop(dt, realDt) {
+    if (players.every(p => p.dead)) {
+      deathT += dt;
+      players.forEach(p => p.update(dt));
+      G.FX.update(dt);
+      if (deathT > 1.1) finishCoop();
+      return;
+    }
+    for (const p of players) p.update(dt);
+    G.Coop.camera(dt);
+    if (G.Arena.run) {
+      G.Arena.update(dt, realDt, players, () => {
+        time += dt;
+        updateCombat(dt, players, false);
+      }, resume => {
+        for (const p of players) if (!p.dead) { p.level++; coopChoices.push({ player: p }); }
+        coopUpgrade(() => { resume(); state = 'playing'; });
+      });
+    } else {
+      time += dt;
+      const b = Math.floor(time / 240);
+      if (b !== biome) { biome = b; G.World.setBiome(b); G.Audio.sfx('biome'); }
+      const alive = players.filter(p => !p.dead);
+      G.World.update(dt, G.Camera);
+      G.Path.update(dt, alive); G.Spawner.update(dt, players, time);
+      updateCombat(dt, players, true);
+      for (const p of alive) G.Interact.update(dt, p);
+      G.Weather.update(dt, time, players);
+      G.Audio.music(G.EnemyMgr.bossAlive() ? 'boss' : G.BIOME_MUSIC[biome % G.BIOME_MUSIC.length]);
+      if (coopChoices.length) coopUpgrade(() => { state = 'playing'; });
+    }
+    G.FX.update(dt);
+  }
+
+  function finishCoop() {
+    if (state === 'over') return;
+    state = 'over';
+    G.Audio.music(null); G.Audio.sfx('gameover');
+    G.Coop.results(players, Math.floor(time), pl.kills, G.Arena.run?.defeated ?? pl.bosses);
+  }
+
+  function leaveCoopPlayer() {
+    const p = players[1];
+    if (!coop || !p || p.dead) return;
+    p.invuln = 0;
+    p.hurt(p.maxHp + 1, null, true);
+    if (!p.dead) { p.invuln = 0; p.hurt(p.maxHp + 1, null, true); }
+    G.Coop.skipRemoteChoice();
+  }
+
+  function updateCombat(dt, all, pickups) {
+    G.EnemyMgr.update(dt, all);
+    G.EnemyMgr.rebuildGrid();
+    for (const p of all) G.Combat.tick(dt, p, time);
+    G.Projectiles.update(dt, pl, G.EnemyMgr.all());
+    G.Combat.resolve(dt, all, time);
+    G.Combat.updateFields(dt);
+    if (pickups) G.Pickups.update(dt, all, onCollect);
+    G.Hazards.update(dt);
+  }
+
   // ---------------- dibujo ----------------
 
   function drawScene(cam, extra) {
     const t = performance.now() / 1000;
-    G.World.drawGround(ctx, cam);
-    G.World.drawLiquid(ctx, cam, t);
+    const arena = G.Arena.run;
+    if (arena) G.Coliseum.draw(ctx, arena.phase === 'entry' ? arena.gate : -1);
+    else {
+      G.World.drawGround(ctx, cam);
+      G.World.drawLiquid(ctx, cam, t);
+    }
     G.Hazards.draw(ctx);
     G.Combat.drawGroundFields(ctx);
     G.Pickups.draw(ctx);
@@ -518,7 +718,8 @@ G.Game = (() => {
     // Todo lo que tiene "pies" se ordena por Y: objetos, enemigos, jugador.
     const items = [];
     // Los planos (manantiales, trampas) siempre debajo de todo lo demĂ¡s.
-    for (const p of G.World.visibleProps(cam)) items.push({ y: p.flat ? p.y - 4000 : p.y, prop: p });
+    if (arena?.phase === 'entry') items.push({ y: arena.boss.y, ent: arena.boss });
+    if (!arena) for (const p of G.World.visibleProps(cam)) items.push({ y: p.flat ? p.y - 4000 : p.y, prop: p });
     for (const e of G.EnemyMgr.drawables(cam)) items.push({ y: e.y, ent: e });
     for (const e of extra) items.push({ y: e.y, ent: e });
     const rift = G.Rift.drawable();
@@ -541,7 +742,7 @@ G.Game = (() => {
     ctx.save();
     ctx.scale(G.Camera.scale, G.Camera.scale);
     G.Camera.apply(ctx);
-    drawScene(G.Camera, [pl]);
+    drawScene(G.Camera, players);
     G.Projectiles.draw(ctx);
     G.Combat.drawAirFields(ctx);
     G.FX.draw(ctx);
@@ -559,9 +760,12 @@ G.Game = (() => {
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, w, h);
     }
-    if (!G.Judgment.cinematic) G.HUD.draw(ctx, w, h, pl, st);
-    G.Judgment.drawOverlay(ctx, w, h);
-    G.Touch.draw(ctx);
+    if (coop) G.Coop.draw(ctx, w, h, players, time);
+    else {
+      if (!G.Judgment.cinematic) G.HUD.draw(ctx, w, h, pl, st);
+      G.Judgment.drawOverlay(ctx, w, h);
+      G.Touch.draw(ctx);
+    }
     if (G.Settings.get('fps')) {
       ctx.save();
       ctx.font = '700 11px Pixelify,"Pixelify VI",monospace';
@@ -674,7 +878,7 @@ G.Game = (() => {
   })();
 
   return {
-    init, startRun, everyone, levelXp, flash, offerBond,
+    init, startRun, everyone, leaveCoopPlayer, levelXp, flash, offerBond,
     /** Para pruebas: salta el reloj de la run. */
     debugTime(t) { time = t; },
     /** Para grabar vĂ­deos: cĂ¡mara lenta (0,5 = mitad de velocidad). */
@@ -684,7 +888,7 @@ G.Game = (() => {
     quit() { if (state !== 'ui' && state !== 'over') quitRun(); },
     /** Para grabar vĂ­deos: abre las cartas de subir de nivel. */
     debugLevelUp() { pl.level++; pendingLevels++; },
-    toUI() { state = 'ui'; Backdrop.restore(); },
+    toUI,
     get state() { return state; }, get player() { return pl; }, st
   };
 })();

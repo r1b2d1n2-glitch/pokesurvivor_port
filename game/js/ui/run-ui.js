@@ -3,7 +3,9 @@ G.RunUI = (() => {
   const $ = G.UI.$;
   let offers = null, offerCb = null;
 
-  function showLevelUp(level, list, cb) {
+  function showLevelUp(level, list, cb, arena = false) {
+    $('lvl-standard').classList.toggle('hidden', arena);
+    $('lvl-arena').classList.toggle('hidden', !arena);
     offerCb = cb;
     $('lvl-num').textContent = level;
     $('lvl-wait').textContent = '';
@@ -29,7 +31,7 @@ G.RunUI = (() => {
     const p = G.Game.player;
     p.rerolls = (p.rerolls || 0) + 1;
     G.Audio.sfx('select');
-    renderCards(G.LevelUp.offer(p));
+    renderCards(G.LevelUp.offer(p, 3, !!G.Arena.run));
   }
 
   function renderCards(list) {

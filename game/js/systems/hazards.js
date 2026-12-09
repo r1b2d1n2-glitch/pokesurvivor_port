@@ -32,14 +32,14 @@ G.Hazards = (() => {
   }
 
   function update(dt) {
-    const pl = G.Game.player;
+    const players = G.Game.everyone();
     for (let i = list.length - 1; i >= 0; i--) {
       const h = list[i];
       h.t += dt;
       if (!h.hit && h.t >= h.delay) {
         h.hit = true;
         detonate(h);
-        if (pl && !pl.dead && inside(h, pl.x, pl.y, pl.r)) {
+        for (const pl of players) if (!pl.dead && inside(h, pl.x, pl.y, pl.r)) {
           pl.invuln = 0;
           pl.hurt(h.pct ? Math.max(h.dmg, pl.maxHp * h.pct) : h.dmg, h.type, !!h.pure);
         }
@@ -69,6 +69,7 @@ G.Hazards = (() => {
   /** Avisos en el suelo (debajo de los Pokémon). */
   function draw(ctx) {
     const blink = Math.sin(performance.now() / 60) > 0;
+    const zoneAspect = G.World.coliseum ? 1 : 0.75;
     for (const h of list) {
       if (h.hit) continue;
       const k = Math.min(1, h.t / h.delay);
@@ -76,13 +77,13 @@ G.Hazards = (() => {
       if (h.kind === 'zone') {
         ctx.globalAlpha = 0.16;
         ctx.fillStyle = h.color;
-        ctx.beginPath(); ctx.ellipse(h.x, h.y, h.r, h.r * 0.75, 0, 0, 6.2832); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(h.x, h.y, h.r, h.r * zoneAspect, 0, 0, 6.2832); ctx.fill();
         ctx.globalAlpha = 0.32;
-        ctx.beginPath(); ctx.ellipse(h.x, h.y, h.r * k, h.r * 0.75 * k, 0, 0, 6.2832); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(h.x, h.y, h.r * k, h.r * zoneAspect * k, 0, 0, 6.2832); ctx.fill();
         ctx.globalAlpha = k > 0.75 && blink ? 0.95 : 0.6;
         ctx.strokeStyle = h.color; ctx.lineWidth = 2;
         ctx.setLineDash([4, 4]);
-        ctx.beginPath(); ctx.ellipse(h.x, h.y, h.r, h.r * 0.75, 0, 0, 6.2832); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(h.x, h.y, h.r, h.r * zoneAspect, 0, 0, 6.2832); ctx.stroke();
       } else {
         ctx.translate(h.x, h.y);
         ctx.rotate(h.angle);
