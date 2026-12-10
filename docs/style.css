@@ -155,6 +155,18 @@ h1 span { display: block; color: var(--lime); text-shadow: 0 0 36px #ddff8037; }
 .answer pre { overflow-x: auto; padding: .7rem; background: var(--bg); border-radius: .35rem; }
 .answer code { color: var(--lime); }
 footer { border-top: 1px solid var(--line); color: var(--muted); }
+.studio-credit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(.85rem, 3vw, 1.5rem);
+  padding-block: 1.35rem;
+  border-bottom: 1px solid var(--line);
+}
+.studio-credit img { width: clamp(4rem, 14vw, 6.5rem); height: auto; flex: none; }
+.studio-credit p { margin: 0; }
+.studio-credit p + p { margin-top: .3rem; }
+.studio-credit strong { color: #ffe6a3; }
 .footer-inner { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem 1.25rem; padding-block: 1.4rem; font-size: .9rem; }
 .footer-inner p { margin: 0 auto 0 0; }
 .footer-inner a:hover { color: var(--lime); }
